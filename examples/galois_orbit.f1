@@ -1,0 +1,32 @@
+// 一元体 (F1) プログラミング言語 サンプル 1: ガロア軌道と位相合成
+// F1 Programming Language - Galois Orbit & Phase Fusion
+
+// 1. 基点 (Zero / Origin)
+net z0 = Zero;
+
+// 2. 1のn乗根 (位相回転) ノード
+net r1 = R(1/4);
+net r2 = R(3/4);
+
+// 3. ガロア自同型 (Galois Twist) 作用素
+net g = Galois(3);
+
+// 4. ワイヤー配線 (Interaction Net Connections)
+link r1 ~ r2;
+link z0 ~ g;
+
+// ネット構造の確認
+print;
+
+// 位相スペクトル解析
+spectrum;
+
+// 一筆書き（Gray Code Hamiltonian Walk）スキャン
+trace;
+
+// 簡約実行 (Phase Fusion & Galois Action)
+eval;
+
+// 簡約後のネットと位相スペクトル確認
+print;
+spectrum;

@@ -1,0 +1,28 @@
+// 一元体 (F1) プログラミング言語 サンプル 2: 相互作用対の解消と一筆書きスキャン
+// F1 Programming Language - Pair Interaction & Wire Decomposition
+
+net p1 = Pair;
+net p2 = Pair;
+net r_a = R(1/2);
+net r_b = R(1/2);
+
+// 主ポート (0) 同士を衝突させる
+link p1.0 ~ p2.0;
+
+// Aux ポート同士に位相回転ノードを配線
+link p1.1 ~ r_a.0;
+link p2.1 ~ r_b.0;
+
+print;
+
+// 1ステップ実行（Decomposition Rule 適用）
+step;
+
+print;
+
+// 完全簡約（Rotate Fusion 適用）
+eval;
+
+print;
+spectrum;
+trace;
