@@ -1,119 +1,68 @@
-use tits::engine::Evaluator;
-use tits::repl::run_repl;
-use std::env;
-use std::fs;
-use std::process;
+use std::process::ExitCode;
+use tits::engine::{DEFAULT_STEP_LIMIT, Evaluator};
 
-fn main() {
-    let args: Vec<String> = env::args().collect();
+const USAGE: &str = "\
+usage: tits [COMMAND] [FILE]
 
-    if args.len() == 1 {
-        run_repl();
-        return;
-    }
+  repl             interactive shell (default)
+  run FILE         run a program
+  check FILE       parse and build the net, without reducing it
+  graph FILE       run, then print the net
+  trace FILE       run, then print every strand and its holonomy
+  spectrum FILE    run, then print cell counts and loop invariants
+  certify FILE     reduce the program's net and print a certificate for Lean";
 
-    let command = args[1].as_str();
-
-    match command {
-        "repl" => {
-            run_repl();
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (cmd, file) = match args[..] {
+        [] | ["repl"] => {
+            return match tits::repl::run_repl() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => fail(&e.to_string(), 1),
+            };
         }
-        "run" => {
-            if args.len() < 3 {
-                eprintln!("Usage: tits run <file.f1>");
-                process::exit(1);
-            }
-            let filename = &args[2];
-            run_file(filename, ExecutionMode::Run);
+        ["-h" | "--help" | "help"] => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
         }
-        "trace" => {
-            if args.len() < 3 {
-                eprintln!("Usage: tits trace <file.f1>");
-                process::exit(1);
-            }
-            let filename = &args[2];
-            run_file(filename, ExecutionMode::Trace);
+        ["-V" | "--version"] => {
+            println!("tits {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
         }
-        "spectrum" => {
-            if args.len() < 3 {
-                eprintln!("Usage: tits spectrum <file.f1>");
-                process::exit(1);
-            }
-            let filename = &args[2];
-            run_file(filename, ExecutionMode::Spectrum);
-        }
-        "graph" => {
-            if args.len() < 3 {
-                eprintln!("Usage: tits graph <file.f1>");
-                process::exit(1);
-            }
-            let filename = &args[2];
-            run_file(filename, ExecutionMode::Graph);
-        }
-        "-h" | "--help" | "help" => {
-            print_help();
-        }
-        filename => {
-            // file が指定された場合のデフォルト実行
-            run_file(filename, ExecutionMode::Run);
-        }
-    }
-}
-
-enum ExecutionMode {
-    Run,
-    Trace,
-    Spectrum,
-    Graph,
-}
-
-fn run_file(filename: &str, mode: ExecutionMode) {
-    let content = match fs::read_to_string(filename) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("Failed to read file '{}': {}", filename, e);
-            process::exit(1);
+        [c @ ("run" | "check" | "graph" | "trace" | "spectrum" | "certify"), f] => (c, f),
+        [f] if !f.starts_with('-') && f.contains('.') => ("run", f),
+        _ => return fail(USAGE, 2),
+    };
+    let src = match std::fs::read_to_string(file) {
+        Ok(s) => s,
+        Err(e) => return fail(&format!("error: cannot read {file}: {e}"), 1),
+    };
+    let result = match cmd {
+        "certify" => Evaluator::certify(&src, DEFAULT_STEP_LIMIT),
+        "check" => Evaluator::load(&src).map(|e| e.show_spectrum()),
+        _ => {
+            let mut e = Evaluator::new();
+            e.execute_code(&src).map(|out| {
+                out + &match cmd {
+                    "graph" => e.show_net(),
+                    "trace" => e.show_trace(),
+                    "spectrum" => e.show_spectrum(),
+                    _ => String::new(),
+                }
+            })
         }
     };
-
-    let mut evaluator = Evaluator::new();
-    println!("--- Executing F1 Program: {} ---", filename);
-
-    match evaluator.execute_code(&content) {
-        Ok(output) => {
-            if !output.is_empty() {
-                println!("{}", output);
-            }
+    match result {
+        Ok(out) => {
+            print!("{out}");
+            ExitCode::SUCCESS
         }
-        Err(err) => {
-            eprintln!("Execution Error: {}", err);
-            process::exit(1);
-        }
-    }
-
-    match mode {
-        ExecutionMode::Run => {}
-        ExecutionMode::Trace => {
-            let trace = evaluator.net.trace_gray_code();
-            println!("\n{}", evaluator.format_trace(&trace));
-        }
-        ExecutionMode::Spectrum => {
-            let spec = evaluator.analyze_spectrum();
-            println!("\n{}", evaluator.format_spectrum(&spec));
-        }
-        ExecutionMode::Graph => {
-            println!("\n{}", evaluator.net.display_graph());
-        }
+        Err(e) => fail(&e.render(file, &src), 1),
     }
 }
 
-fn print_help() {
-    println!("Tits (F1) プログラミング言語 CLI Command Line Interface");
-    println!("Usage:");
-    println!("  tits                       Launch REPL mode");
-    println!("  tits repl                  Launch REPL mode");
-    println!("  tits run <file.f1>         Execute F1 script");
-    println!("  tits trace <file.f1>       Execute script & output Gray-Code Hamiltonian Walk");
-    println!("  tits spectrum <file.f1>    Execute script & output F1 Phase Spectrum");
-    println!("  tits graph <file.f1>       Execute script & display net topology graph");
+fn fail(msg: &str, code: u8) -> ExitCode {
+    eprintln!("{msg}");
+    ExitCode::from(code)
 }

@@ -1,0 +1,12 @@
+// A closed loop remembers its holonomy up to conjugation.
+// Going round this one applies x -> 1/4 + 5x on Z/8.
+
+field F1^8;
+net r = R(1/4);
+net g = Galois(5);
+link r.1 ~ g.1;
+link g.0 ~ r.0;
+
+trace;
+eval;
+print;

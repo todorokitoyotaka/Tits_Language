@@ -1,212 +1,174 @@
-# Tits 🌌
+# Tits
 
-> **"Conjuring computation geometrically out of ultimate structurelessness — an origin, a phase, and Galois symmetry."**
+`Tits` is an experimental programming language about the **field with one element** $\mathbb{F}_1$ and **interaction nets**. It is named after Jacques Tits, who first suggested $\mathbb{F}_1$.
 
-`Tits` is an experimental programming language designed around the mathematics of the **field with one element $\mathbb{F}_1$**, **pointed sets**, the **Cantor geometry of $p$-adic space**, and **linear interaction nets**. The name honors Jacques Tits, credited with originating the $\mathbb{F}_1$ idea.
+A program is a net of cells joined by wires. Each wire carries an element of $\mu_N \rtimes \mathrm{Gal}$: a rotation by a root of unity followed by a Galois automorphism. `eval` rewrites the net to its normal form.
 
-Rather than the category of sets $\mathbf{Set}$ or classical lambda calculus / SKI combinators (which duplicate and discard data implicitly), computation here proceeds through an **origin (basepoint `Zero`)**, **phase rotation by roots of unity (`R(k/n)`)**, **Galois automorphisms (`Galois(k)`)**, and the **geometric untangling of wires (a one-stroke / Gray-code walk)**.
+**The order of rewriting never matters, and this is proved in Lean 4.** Every reduction that ends gives the same net after the same number of steps. `tits certify` writes a log of a reduction that Lean replays and checks.
 
-> ⚠️ This is an experimental implementation. The rewriting rules in `src/rules.rs` still have unimplemented commutation cases (e.g. `Pair`/`Fork` meeting `Rotate`/`GaloisTwist`). The gaps are left in on purpose — if this interests you, patches welcome.
+[日本語](#日本語)
 
----
-
-## 🚀 Quick Start
-
-### 1. Build and test
+## Quick start
 
 ```bash
-# Build
-cargo build --release
-
-# Run unit tests
+cargo run -- run examples/copy.f1
+cargo run -- repl
 cargo test
 ```
 
-### 2. Play in the interactive REPL
+```tits
+field F1^12;               // optional; otherwise the common denominator is used
+
+net r = R(1/12);           // rotation: ports r.0, r.1
+net g = Galois(5);         // ζ ↦ ζ⁵, read from g.1 to g.0
+net p = Pair;              // ports p.0 (principal), p.1, p.2
+net f = Fork;              // same ports; copies what it meets
+net z = Zero;              // the basepoint; erases what it meets
+
+link p.0 ~ r.0;            // `link p ~ r` means the same
+link r.1 ~ f.0;
+
+atom turn(a, b) {          // reusable subnet with ports turn.0, turn.1
+    net s = R(1/4);
+    link a ~ s.0;
+    link s.1 ~ b;
+}
+net t = turn;
+
+print; step; eval; trace; spectrum;   // `eval 100;` sets a step limit
+```
+
+| Command | Effect |
+|---|---|
+| `tits run FILE` | run a program |
+| `tits check FILE` | build the net without reducing it |
+| `tits graph / trace / spectrum FILE` | run, then print the net / its strands / its invariants |
+| `tits certify FILE` | reduce the whole net and print a certificate |
+
+Mistakes are reported with their position:
+
+```
+error: Galois(2) is not an automorphism of the 6-th roots of unity: 2 and 6 share a factor
+ --> demo.f1:1:1
+  |
+1 | net g = Galois(2); net r = R(1/6);
+  | ^
+```
+
+## Rules
+
+A label $g=(r,u)$ is the map $x\mapsto r+ux$ on $\mathbb{Z}/N\cong\mu_N$. A wire read backwards carries $\sigma(g)=(u^{-1}r,\,u^{-1})$.
+
+| Meeting | Result |
+|---|---|
+| wire $g$, wire $h$ | wire $gh$, or a loop if the ends meet |
+| `R(a) ~ R(b)` | `R(a+b)` |
+| `Galois(k) ~ R(θ)` | `R(kθ)·Galois(k)` |
+| `Zero ~ Zero` | nothing |
+| `Zero ~ Pair`, `Zero ~ Fork` | two `Zero`s |
+| `Pair –g– Pair`, `Fork –g– Fork` | two wires, each labelled $g$ |
+| `Pair –g– Fork` | two `Fork`s and two `Pair`s, with $g$ on all four inner wires |
+
+The second and third rows are cases of the first. `Zero` is fixed by every label, so a wire ending in `Zero` shows none. A loop is known only up to conjugation and direction.
+
+## What Lean proves
+
+The proofs are in [`lean/`](lean/), use Mathlib and [CSLib](https://github.com/leanprover/cslib) 4.37.1, and contain no `sorry`.
+
+| Theorem | Statement |
+|---|---|
+| `Tits.diamond` | two different steps from a net are joined by one more step on each side |
+| `Tits.normal_unique` | the normal form is unique, and so is the number of steps to it |
+| `Tits.check_sound` | an accepted certificate proves its final net is that normal form |
+| `Tits.Phase.act_mul`, `act_faithful` | labels act faithfully on the pointed set $\mu_N\cup\{0\}$ |
+
+The first two hold for labels in any group with an involutive anti-automorphism.
 
 ```bash
-cargo run -- repl
+cd lean && lake exe cache get && lake build && cd ..   # downloads Mathlib, about 8 GB on disk
+./scripts/verify.sh
 ```
 
-Example REPL session:
-```tits
-tits> net z = Zero;
-tits> net r1 = R(1/4);
-tits> net r2 = R(3/4);
-tits> link r1 ~ r2;
-tits> :p              // print the net graph
-tits> :spectrum       // phase-spectrum analysis
-tits> :trace          // Gray-code one-stroke trace
-tits> eval;           // reduce to normal form (Phase Fusion)
-tits> :p
-```
+**Not proved:** the Rust program itself. Certificates check its individual runs, but not that the parser built the net you meant. Tests also reduce 3,000 random nets in random orders. Nets need not terminate; `eval` stops at 1,000,000 steps and says so.
 
----
+## Changes from 0.1
 
-## 📜 Running the sample programs
+In 0.1 rotations were cells, and the result could depend on hash-map order. `Zero – R(1/5) – R(1/5)` sometimes gave `Zero` and sometimes left a stray `R(2/5)`. Moving labels onto wires removes the choice that caused this.
 
-Try the scripts under `examples/` from the command line:
+- `Pair ~ R` and `Pair ~ Fork`, which used to get stuck, now have rules.
+- `Galois(k)` survives meeting a rotation. It used to be used up, even by `R(0)`, which should do nothing.
+- `Galois(k)` must be invertible modulo $N$. `Galois(5)` next to `R(1/5)` is now an error.
+- Linking a port twice is an error. It used to drop the first wire silently.
+- `atom` now works; its body may contain `net` and `link`.
+- `trace` prints strands with their holonomy. The "accumulated phase" and "Cantor depth" of 0.1 depended on the walk order and are gone.
 
-```bash
-# 1. Run a script
-cargo run -- run examples/galois_orbit.f1
+## Background
 
-# 2. Gray Code Hamiltonian Walk trace
-cargo run -- trace examples/galois_orbit.f1
-
-# 3. F1 phase spectrum analysis
-cargo run -- spectrum examples/galois_orbit.f1
-
-# 4. Show the interaction net's topology graph
-cargo run -- graph examples/pair_interaction.f1
-```
-
----
-
-## 📐 Syntax overview
-
-```tits
-// Node definitions
-net z0 = Zero;             // origin
-net r1 = R(1/6);           // phase rotation 2π × (1/6)
-net r2 = R(2/6);           // phase rotation 2π × (2/6)
-net g  = Galois(5);        // Galois operator (k=5)
-net p1 = Pair;             // interaction pair
-
-// Wiring
-link r1.0 ~ r2.0;          // connect principal ports (0)
-link z0 ~ g;                // link defaults to each node's principal port
-
-// Execution / analysis commands
-print;                     // print the net graph
-spectrum;                  // phase spectrum analysis
-trace;                     // one-stroke scan
-step;                      // one reduction step
-eval;                      // reduce fully to normal form
-```
-
----
-
-## 🌀 Mathematical background and rewrite rules
-
-| Rule | Notation / geometric meaning | Result / effect |
-| :--- | :--- | :--- |
-| **Phase Fusion** | `R(a) ~ R(b)` | Both nodes merge into `R(a + b)` (if the combined phase is 0, the wire connects directly) |
-| **Zero Invariance** | `Zero ~ R(a)` | The origin is invariant under any rotation; `Zero` survives, the rotation node vanishes |
-| **Zero Annihilation** | `Zero ~ Zero` | Two origins collide and annihilate completely |
-| **Decomposition** | `Pair ~ Pair` | The interaction pair resolves; the two Aux ports connect directly (Reidemeister move I) |
-| **Galois Action** | `Galois(k) ~ R(θ)` | The absolute Galois operator raises/multiplies the phase: `R(k * θ)` |
-
-Any other combination of principal ports (e.g. `Pair ~ Rotate`) currently has no rule and reduction simply stops (`NoRuleMatched`).
-
----
-
-## 📂 Project structure
-
-- `src/ast.rs`: phases, node types, AST
-- `src/net.rs`: the geometric interaction net & Gray-code walk
-- `src/rules.rs`: the $\mathbb{F}_1$ rewrite rule set
-- `src/parser.rs`: lexer & parser
-- `src/engine.rs`: the evaluator/reduction engine & F1 spectrum analysis
-- `src/repl.rs`: the REPL shell
-- `examples/`: sample `.f1` programs
-
-Have fun! 🚀✨
+- Y. Lafont, *Interaction Combinators* (1997). `Zero`, `Pair` and `Fork` follow its erasing, annihilating and commuting rules.
+- D. A. Rizzi Salvadori, [*Δ-Nets*](https://arxiv.org/abs/2505.20314) (2025, revised 2026): recent work on interaction nets for optimal λ-reduction. Tits does not implement it.
+- A. Connes, C. Consani, [*On the Absolute Geometry of Spec Z*](https://arxiv.org/abs/2606.06604) (2026), and L. Xu, [*Localization and Affine Schemes over F₁*](https://arxiv.org/abs/2607.04843) (2026): current $\mathbb{F}_1$-geometry. Tits uses only the elementary part, the pointed set $\mu_N\cup\{0\}$ and its automorphisms.
 
 ---
 
 # 日本語
 
-`Tits`（一元体プログラミング言語）は、現代数学における **一元体 $\mathbb{F}_1$**、**基点付き集合（Pointed Sets）**、**$p$進空間のカントール幾何学**、および **線形相互作用ネット（Interaction Nets）** の考察に基づき設計・実装された実験的プログラミング言語です。名前は一元体幾何学の着想源となったジャック・ティッツ（Jacques Tits）に由来します。
+`Tits` は、**一元体** $\mathbb{F}_1$ と**相互作用ネット**を題材にした実験的プログラミング言語です。名前は $\mathbb{F}_1$ の発想の源であるジャック・ティッツに由来します。
 
-集合圏 $\mathbf{Set}$ や従来のラムダ計算 / SKIコンビネータ（データの複製や消去）を超え、**原点（基点 `Zero`）**、**1の$n$乗根の位相回転（`R(k/n)`）**、**ガロア自同型（`Galois(k)`）**、および **幾何学的ワイヤーの解き（一筆書き / グレイコード走査）** によって計算が進行します。
+プログラムは、セルをワイヤーでつないだネットです。各ワイヤーは $\mu_N \rtimes \mathrm{Gal}$ の元、つまり 1 の冪根による回転とガロア自己同型の組を運びます。`eval` はネットを正規形まで書き換えます。
 
-> ⚠️ 実験的実装のため、書き換えルール（`src/rules.rs`）には未実装の交換規則（例: `Pair`/`Fork` が `Rotate`/`GaloisTwist` と衝突するケース）が残っています。穴は意図的に開けたままにしてあるので、興味のある方はぜひ埋めてください。
+**書き換えの順序は結果に影響しません。これは Lean 4 で証明済みです。** 停止する簡約はすべて、同じ歩数で同じネットに到達します。`tits certify` が出力する簡約の記録は、Lean が再生して検査します。
 
-## 🚀 クイックスタート
+## 使い方
 
 ```bash
-# ビルド
-cargo build --release
-
-# ユニットテストの実行
-cargo test
-
-# 対話型 REPL シェル
+cargo run -- run examples/copy.f1
 cargo run -- repl
+cargo test
 ```
 
-REPL シェル内での操作例：
-```tits
-tits> net z = Zero;
-tits> net r1 = R(1/4);
-tits> net r2 = R(3/4);
-tits> link r1 ~ r2;
-tits> :p              // ネットグラフの表示
-tits> :spectrum       // 位相スペクトル解析
-tits> :trace          // グレイコード一筆書きトレース
-tits> eval;           // 簡約実行 (Phase Fusion)
-tits> :p
-```
+構文とコマンドは上の [Quick start](#quick-start) を参照してください。`field F1^12;` は省略でき、その場合は分母の最小公倍数を使います。
 
-## 📜 サンプルプログラムの実行
+## 規則
+
+ラベル $g=(r,u)$ は $\mathbb{Z}/N\cong\mu_N$ 上の写像 $x\mapsto r+ux$ です。ワイヤーを逆向きに読むと $\sigma(g)=(u^{-1}r,\,u^{-1})$ になります。
+
+| 出会い | 結果 |
+|---|---|
+| ワイヤー $g$ とワイヤー $h$ | ワイヤー $gh$。両端が一致すれば閉路 |
+| `R(a) ~ R(b)` | `R(a+b)` |
+| `Galois(k) ~ R(θ)` | `R(kθ)·Galois(k)` |
+| `Zero ~ Zero` | 消滅 |
+| `Zero ~ Pair`、`Zero ~ Fork` | `Zero` が 2 個 |
+| `Pair –g– Pair`、`Fork –g– Fork` | ラベル $g$ のワイヤーが 2 本 |
+| `Pair –g– Fork` | `Fork` 2 個と `Pair` 2 個。内側の 4 本すべてに $g$ |
+
+## Lean で証明したこと
+
+証明は [`lean/`](lean/) にあり、Mathlib と [CSLib](https://github.com/leanprover/cslib) 4.37.1 を使います。`sorry` はありません。
+
+| 定理 | 内容 |
+|---|---|
+| `Tits.diamond` | 異なる 2 つの 1 歩は、それぞれもう 1 歩で合流する |
+| `Tits.normal_unique` | 正規形も、そこまでの歩数も一意 |
+| `Tits.check_sound` | 受理された証明書の最終ネットは、その正規形である |
+| `Tits.Phase.act_mul`、`act_faithful` | ラベルは基点付き集合 $\mu_N\cup\{0\}$ に忠実に作用する |
 
 ```bash
-# 1. スクリプトの実行
-cargo run -- run examples/galois_orbit.f1
-
-# 2. 一筆書き (Gray Code Hamiltonian Walk) トレース
-cargo run -- trace examples/galois_orbit.f1
-
-# 3. 一元体位相スペクトル解析
-cargo run -- spectrum examples/galois_orbit.f1
-
-# 4. 相互作用ネットのトポロジーグラフ表示
-cargo run -- graph examples/pair_interaction.f1
+cd lean && lake exe cache get && lake build && cd ..   # Mathlib を取得。約 8 GB
+./scripts/verify.sh
 ```
 
-## 📐 言語構文
+**証明していないこと**　Rust のプログラム自体は検証していません。証明書が保証するのは個々の実行で、パーサーが意図どおりのネットを作ったことまでは保証しません。テストでは 3,000 個のランダムなネットもランダムな順序で簡約しています。停止しないネットもあり、`eval` は 100 万歩で打ち切ってその旨を表示します。
 
-```tits
-// ノードの定義
-net z0 = Zero;             // 基点 (Origin)
-net r1 = R(1/6);           // 位相回転角 2π × (1/6)
-net r2 = R(2/6);           // 位相回転角 2π × (2/6)
-net g  = Galois(5);        // ガロア作用素 (k=5)
-net p1 = Pair;             // 相互作用対 (Interaction Pair)
+## 0.1 からの変更
 
-// ワイヤーの結合 (Link)
-link r1.0 ~ r2.0;          // 主ポート (0) 同士の接続
-link z0 ~ g;               // ノードの自動主ポート接続
+0.1 では回転もセルだったため、結果がハッシュマップの順序に左右されることがありました。`Zero – R(1/5) – R(1/5)` は、`Zero` だけになる場合と `R(2/5)` が残る場合がありました。ラベルをワイヤーに移し、原因だった向きの選択をなくしました。
 
-// 実行・解析コマンド
-print;                     // ネットグラフのプリント
-spectrum;                  // 位相スペクトル解析
-trace;                     // 一筆書きスキャン
-step;                      // 1ステップ簡約
-eval;                      // 正規形まで完全簡約
-```
+- 止まっていた `Pair ~ R` と `Pair ~ Fork` に規則を追加しました。
+- `Galois(k)` は回転と出会っても残ります。以前は、何もしないはずの `R(0)` に出会っても消えていました。
+- `Galois(k)` は法 $N$ で可逆でなければなりません。`R(1/5)` と `Galois(5)` の併用はエラーになります。
+- 同じポートを 2 回つなぐとエラーになります。以前は最初のワイヤーが黙って消えていました。
+- `atom` が使えるようになりました。中には `net` と `link` を書けます。
+- `trace` は各経路のホロノミーを表示します。0.1 の「累積位相」と「カントール深さ」は走査順に依存していたので廃止しました。
 
-## 🌀 数学的背景と書き換えルール
-
-| 簡約ルール | 記法・幾何学的意味 | 計算結果 / 効果 |
-| :--- | :--- | :--- |
-| **位相合成 (Phase Fusion)** | `R(a) ~ R(b)` | 両ノードが合体し `R(a + b)` ノードへ（位相が 0 になればワイヤー直結） |
-| **原点普遍性 (Zero Invariance)** | `Zero ~ R(a)` | 原点は任意の回転で不変。`Zero` ノードが残り回転ノードは消滅 |
-| **原点消滅 (Zero Annihilation)** | `Zero ~ Zero` | 原点同士が打つかり完全消滅 |
-| **対の解き (Decomposition)** | `Pair ~ Pair` | 相互作用対の解消。Aux ポート同士が直結（ライデマイスター移動 I） |
-| **ガロア作用素 (Galois Action)** | `Galois(k) ~ R(θ)` | 絶対ガロア作用素による位相の冪乗・乗算 `R(k * θ)` |
-
-上記以外の主ポート同士の組み合わせ（例: `Pair ~ Rotate`）は現状 `NoRuleMatched` として簡約が止まります。
-
-## 📂 プロジェクト構造
-
-- `src/ast.rs`: 位相、ノード種別、AST
-- `src/net.rs`: 幾何学的相互作用ネット & グレイコード走査
-- `src/rules.rs`: 一元体書き換えルール群
-- `src/parser.rs`: 字句解析・パーサー
-- `src/engine.rs`: Evaluator 簡約エンジン & F1 スペクトル解析
-- `src/repl.rs`: REPL シェル
-- `examples/`: サンプル `.f1` プログラム
-
-いってらっしゃいませ！存分にお楽しみください 🚀✨
+参考文献は上の [Background](#background) を参照してください。

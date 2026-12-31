@@ -1,0 +1,30 @@
+// Fork copies a Pair, and the phase on the wire between them is copied too.
+//
+//   in ──[R(1/12)·Galois(5)]── Pair ⟂ Fork ── two copies
+
+field F1^12;
+
+atom twist(a, b) {
+    net r = R(1/12);
+    net g = Galois(5);
+    link a ~ r.0;
+    link r.1 ~ g.1;
+    link g.0 ~ b;
+}
+
+net p = Pair;
+net f = Fork;
+net t = twist;
+link p.0 ~ t.0;
+link t.1 ~ f.0;
+
+// Read both copies back with Pairs: Pair meets Pair and only wires remain.
+net q1 = Pair;
+net q2 = Pair;
+link f.1 ~ q1.0;
+link f.2 ~ q2.0;
+
+print;
+eval;
+print;
+spectrum;
