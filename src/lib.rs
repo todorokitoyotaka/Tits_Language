@@ -1,13 +1,10 @@
-pub mod ast;
+//! Tits: interaction nets over the pointed sets `F1^N = mu_N + {0}`.
+//!
+//! The reduction rules here are the ones proved uniformly confluent in `lean/`.
+
+pub mod cert;
 pub mod engine;
 pub mod net;
 pub mod parser;
+pub mod phase;
 pub mod repl;
-pub mod rules;
-
-pub use ast::*;
-pub use engine::*;
-pub use net::*;
-pub use parser::*;
-pub use repl::*;
-pub use rules::*;

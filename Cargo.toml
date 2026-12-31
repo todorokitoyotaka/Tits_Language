@@ -1,6 +1,10 @@
 [package]
 name = "tits"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
+description = "Interaction nets whose wires carry elements of mu_N x| Gal, with Lean-checked reductions"
 
 [dependencies]
+
+[profile.test]
+opt-level = 2
